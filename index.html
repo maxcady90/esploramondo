@@ -160,6 +160,7 @@ select{border:0;padding:0 10px}
 <dialog id="dImp"><div class="dlg"><header><h2>⚙️ Impostazioni</h2><button class="btn chiudi" data-chiudi>✖</button></header>
 <h3>Voce</h3>
 <div class="riga"><label for="selMotore">Narratrice</label><select id="selMotore"><option value="paola">Paola (voce registrata, consigliata)</option><option value="telefono">Voce del telefono</option></select></div>
+<div class="riga"><label for="rit">Ritmo di Paola</label><input type="range" id="rit" min="0.9" max="1.5" step="0.05"></div>
 <div class="riga"><label for="selVoce">Voce</label><select id="selVoce"></select></div>
 <div class="riga"><label for="velo">Velocità</label><input type="range" id="velo" min="0.6" max="1.4" step="0.05"></div>
 <div class="riga"><label for="tono">Tono</label><input type="range" id="tono" min="0.6" max="1.6" step="0.05"></div>
@@ -229,7 +230,7 @@ async function video(sci){
   return out;
 }
 /* ---------- voce ---------- */
-let voci=[],imp=Object.assign({nome:'',velo:1,tono:1.1,motore:'paola'},ls.get('esplora-voce',{}));
+let voci=[],imp=Object.assign({nome:'',velo:1,tono:1.1,motore:'paola',rit:1.15},ls.get('esplora-voce',{}));
 function caricaVoci(){
   voci=speechSynthesis.getVoices().filter(v=>/^it/i.test(v.lang));
   const punta=v=>(/google|rete|network|online|natural|neural/i.test(v.name)?2:0)+(v.localService?0:1);
@@ -239,9 +240,9 @@ function caricaVoci(){
 }
 if('speechSynthesis' in window){caricaVoci();speechSynthesis.onvoiceschanged=caricaVoci}
 $('velo').value=imp.velo;$('tono').value=imp.tono;
-$('selMotore').value=imp.motore;
-const salvaImp=()=>{imp={nome:voci[+$('selVoce').value]?.name||'',velo:+$('velo').value,tono:+$('tono').value,motore:$('selMotore').value};ls.set('esplora-voce',imp)};
-['selMotore','selVoce','velo','tono'].forEach(i=>$(i).addEventListener('change',salvaImp));
+$('selMotore').value=imp.motore;$('rit').value=imp.rit;
+const salvaImp=()=>{imp={nome:voci[+$('selVoce').value]?.name||'',velo:+$('velo').value,tono:+$('tono').value,motore:$('selMotore').value,rit:+$('rit').value};ls.set('esplora-voce',imp)};
+['selMotore','rit','selVoce','velo','tono'].forEach(i=>$(i).addEventListener('change',salvaImp));
 let pronto=false;addEventListener('pointerdown',()=>pronto=true,{once:true,capture:true});
 function parla(t){
   if(!('speechSynthesis' in window)||!t||!pronto)return;
@@ -264,7 +265,7 @@ function voce(clip,testoRiserva){
   try{speechSynthesis?.cancel()}catch(e){}
   if(imp.motore==='telefono'){parla(testoRiserva);return}
   coda=clip.slice();let primo=true;
-  const avanti=()=>{if(!coda.length)return;const c=coda.shift();lettore.src='audio/'+c+'.mp3';lettore.play().catch(()=>{});};
+  const avanti=()=>{if(!coda.length)return;const c=coda.shift();lettore.src='audio/'+c+'.mp3';lettore.preservesPitch=true;lettore.playbackRate=imp.rit||1.15;lettore.play().catch(()=>{});};
   lettore.onended=avanti;
   lettore.onerror=()=>{if(primo){coda=[];parla(testoRiserva)}else avanti()};
   lettore.onplaying=()=>{primo=false};
