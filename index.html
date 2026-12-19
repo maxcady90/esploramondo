@@ -209,20 +209,21 @@ async function rischio(sci){
 
 /* ---------- video da Wikimedia Commons ---------- */
 async function video(sci){
-  const url='https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=6&prop=videoinfo&viprop=url|derivatives|mime&gsrsearch='+encodeURIComponent(`filetype:video "${sci}"`);
+  const url='https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=8&prop=videoinfo&viprop=url|derivatives|mime&gsrsearch='+encodeURIComponent(`filetype:video "${sci}"`);
   const j=await (await fetch(url)).json();
   const pages=Object.values(j.query?.pages||{}).sort((a,b)=>a.index-b.index);
+  const out=[];
   for(const p of pages){
     const vi=p.videoinfo?.[0];if(!vi)continue;
-    const d=(vi.derivatives||[]);
-    const mp4=d.find(x=>/mp4/.test(x.type)&&/480|360/.test(x.transcodekey||''))||d.find(x=>/mp4/.test(x.type));
-    const webm=d.find(x=>/webm/.test(x.type)&&/480|360/.test(x.transcodekey||''))||d.find(x=>/webm/.test(x.type));
-    const src=(mp4||webm)?.src||vi.url;
-    if(src)return{src,titolo:p.title.replace(/^File:/,'').replace(/\.\w+$/,''),pagina:vi.descriptionurl||''};
+    // solo flussi video veri: niente audio (m4a/mp3/ogg) e niente Theora (.ogv), che Chrome non mostra più
+    const d=(vi.derivatives||[]).filter(x=>/^video\/(webm|mp4)/.test(x.type||''));
+    const voto=x=>(/mp4/.test(x.type)?3:0)+(/vp9/.test(x.type+x.transcodekey)?2:0)+(/480/.test(x.transcodekey||'')?2:/360/.test(x.transcodekey||'')?1:0);
+    d.sort((a,b)=>voto(b)-voto(a));
+    if(!d.length&&/^video\/(webm|mp4)/.test(vi.mime||''))d.push({src:vi.url});
+    if(d.length)out.push({srcs:d.map(x=>x.src),titolo:p.title.replace(/^File:/,'').replace(/\.\w+$/,'')});
   }
-  return null;
+  return out;
 }
-
 /* ---------- voce ---------- */
 let voci=[],imp=ls.get('esplora-voce',{nome:'',velo:1,tono:1.1});
 function caricaVoci(){
@@ -291,9 +292,19 @@ $('bVideo').onclick=async()=>{
   const x=lista()[sel];if(!x)return;
   const nm=$('nome').textContent;$('vTit').textContent='▶️ '+nm;$('vInfo').textContent='Cerco un video…';$('video').removeAttribute('src');$('dVideo').showModal();
   speechSynthesis?.cancel();
-  try{const v=await video(x.sci);if(!v){$('vInfo').textContent='Per questo animale non ho trovato video liberi. Prova con un altro!';return}
-    $('video').src=v.src;$('vInfo').textContent='Video: '+v.titolo+' (Wikimedia Commons)';try{await $('video').play()}catch(e){}}
-  catch(e){$('vInfo').textContent='Video non disponibile: serve la connessione.'}
+  try{
+    const lista=await video(x.sci);
+    const prove=lista.flatMap(v=>v.srcs.slice(0,2).map(s=>({s,t:v.titolo})));
+    for(const p of prove){
+      if(!$('dVideo').open)return;
+      const ok=await new Promise(res=>{const el=$('video');const fine=r=>{el.onloadedmetadata=el.onerror=null;clearTimeout(tm);res(r)};
+        const tm=setTimeout(()=>fine(false),12000);
+        el.onloadedmetadata=()=>fine(el.videoWidth>0);el.onerror=()=>fine(false);el.src=p.s;el.load()});
+      if(ok){$('vInfo').textContent='Video: '+p.t+' (Wikimedia Commons)';try{await $('video').play()}catch(e){}return}
+      log('video scartato: '+p.s);
+    }
+    $('video').removeAttribute('src');$('vInfo').textContent='Per questo animale non ho trovato video che si possano vedere. Prova con un altro!';
+  }catch(e){$('vInfo').textContent='Video non disponibile: serve la connessione.'}
 };
 $('dVideo').addEventListener('close',()=>{$('video').pause()});
 document.querySelectorAll('[data-chiudi]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
