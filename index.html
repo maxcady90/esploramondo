@@ -159,6 +159,7 @@ select{border:0;padding:0 10px}
 
 <dialog id="dImp"><div class="dlg"><header><h2>⚙️ Impostazioni</h2><button class="btn chiudi" data-chiudi>✖</button></header>
 <h3>Voce</h3>
+<div class="riga"><label for="selMotore">Narratrice</label><select id="selMotore"><option value="paola">Paola (voce registrata, consigliata)</option><option value="telefono">Voce del telefono</option></select></div>
 <div class="riga"><label for="selVoce">Voce</label><select id="selVoce"></select></div>
 <div class="riga"><label for="velo">Velocità</label><input type="range" id="velo" min="0.6" max="1.4" step="0.05"></div>
 <div class="riga"><label for="tono">Tono</label><input type="range" id="tono" min="0.6" max="1.6" step="0.05"></div>
@@ -170,7 +171,7 @@ select{border:0;padding:0 10px}
 <datalist id="nomiPaesi"></datalist>
 <p class="nota" id="corrLista"></p>
 <div id="log"></div>
-<p class="nota">Foto: Wikipedia. Video: Wikimedia Commons. Rischio di estinzione: Lista Rossa IUCN tramite Wikidata.</p>
+<p class="nota">Voce narrante: Paola, sintesi vocale open source Piper. Foto: Wikipedia. Video: Wikimedia Commons. Rischio di estinzione: Lista Rossa IUCN tramite Wikidata.</p>
 </div></dialog>
 
 <script>
@@ -228,7 +229,7 @@ async function video(sci){
   return out;
 }
 /* ---------- voce ---------- */
-let voci=[],imp=ls.get('esplora-voce',{nome:'',velo:1,tono:1.1});
+let voci=[],imp=Object.assign({nome:'',velo:1,tono:1.1,motore:'paola'},ls.get('esplora-voce',{}));
 function caricaVoci(){
   voci=speechSynthesis.getVoices().filter(v=>/^it/i.test(v.lang));
   const punta=v=>(/google|rete|network|online|natural|neural/i.test(v.name)?2:0)+(v.localService?0:1);
@@ -238,8 +239,9 @@ function caricaVoci(){
 }
 if('speechSynthesis' in window){caricaVoci();speechSynthesis.onvoiceschanged=caricaVoci}
 $('velo').value=imp.velo;$('tono').value=imp.tono;
-const salvaImp=()=>{imp={nome:voci[+$('selVoce').value]?.name||'',velo:+$('velo').value,tono:+$('tono').value};ls.set('esplora-voce',imp)};
-['selVoce','velo','tono'].forEach(i=>$(i).addEventListener('change',salvaImp));
+$('selMotore').value=imp.motore;
+const salvaImp=()=>{imp={nome:voci[+$('selVoce').value]?.name||'',velo:+$('velo').value,tono:+$('tono').value,motore:$('selMotore').value};ls.set('esplora-voce',imp)};
+['selMotore','selVoce','velo','tono'].forEach(i=>$(i).addEventListener('change',salvaImp));
 let pronto=false;addEventListener('pointerdown',()=>pronto=true,{once:true,capture:true});
 function parla(t){
   if(!('speechSynthesis' in window)||!t||!pronto)return;
@@ -248,9 +250,27 @@ function parla(t){
   const v=voci.find(x=>x.name===imp.nome)||voci[0];if(v)u.voice=v;
   u.rate=imp.velo;u.pitch=imp.tono;speechSynthesis.speak(u);
 }
-$('provaVoce').onclick=()=>{salvaImp();parla('Ciao! Sono la voce di Esploramondo. Pronte a scoprire gli animali del mondo?')};
+$('provaVoce').onclick=()=>{salvaImp();pronto=true;voce(['x/collegata'],'Ciao! Sono la voce di Esploramondo. Pronte a scoprire gli animali del mondo?')};
 $('schermo').onclick=async()=>{try{await document.documentElement.requestFullscreen();await screen.orientation?.lock?.('landscape')}catch(e){log('schermo intero: '+e.message)}};
 
+
+
+/* ---------- audio registrati (voce Paola) con ripiego sulla voce del telefono ---------- */
+const slug=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');
+const lettore=new Audio();let coda=[],ultimaVoce=null;
+function voce(clip,testoRiserva){
+  ultimaVoce=[clip,testoRiserva];
+  if(!pronto)return;
+  try{speechSynthesis?.cancel()}catch(e){}
+  if(imp.motore==='telefono'){parla(testoRiserva);return}
+  coda=clip.slice();let primo=true;
+  const avanti=()=>{if(!coda.length)return;const c=coda.shift();lettore.src='audio/'+c+'.mp3';lettore.play().catch(()=>{});};
+  lettore.onended=avanti;
+  lettore.onerror=()=>{if(primo){coda=[];parla(testoRiserva)}else avanti()};
+  lettore.onplaying=()=>{primo=false};
+  avanti();
+}
+const zitto=()=>{coda=[];try{lettore.pause()}catch(e){}try{speechSynthesis?.cancel()}catch(e){}};
 
 /* ---------- il narratore: frasi sempre diverse ---------- */
 const pesca=a=>a[Math.floor(Math.random()*a.length)];
@@ -317,14 +337,15 @@ function mostra(i,intro){
     foto(sci,nm).then(u=>bg($('foto'),u));
     testo=`${pesca(['Pausa dagli animali: tocca alle piante!','E adesso, una sorpresa verde!','Non solo animali: ecco la pianta di '+paese+'!'])} ${nm}. ${t}`;
   }
-  setTimeout(()=>parla(testo),intro?0:50);
+  const x2=lista()[sel];
+  voce(x2.tipo==='a'?[...(intro?['i/'+slug(paese)]:[]),'a/'+slug(x2.sci)]:['p/'+slug(paese)],testo);
 }
-$('bAscolta').onclick=()=>parla(testo);
+$('bAscolta').onclick=()=>ultimaVoce&&voce(...ultimaVoce);
 $('bAvanti').onclick=()=>mostra(sel+1);
 $('bVideo').onclick=async()=>{
   const x=lista()[sel];if(!x)return;
   const nm=$('nome').textContent;$('vTit').textContent='▶️ '+nm;$('vInfo').textContent='Cerco un video…';$('video').removeAttribute('src');$('dVideo').showModal();
-  speechSynthesis?.cancel();
+  zitto();
   try{
     const lista=await video(x.sci);
     const prove=lista.flatMap(v=>v.srcs.slice(0,2).map(s=>({s,t:v.titolo})));
@@ -359,7 +380,7 @@ function nuova(){
   dom={sci:s,nome:SPECIE[s][0],ok:doveVive[s].filter(p=>!/^(Mar |Oceano )/.test(p))};tent=0;
   $('qdom').textContent=`Dove vive: ${dom.nome}?`;$('qris').textContent='Tocca il paese giusto sul globo!';
   $('qfoto').style.backgroundImage='';foto(s,dom.nome).then(u=>bg($('qfoto'),u));
-  parla(`${pesca(['Domanda da un milione di punti!','Ecco la prossima sfida!','Pronte? Via!'])} ${dom.nome}: dove vive? Tocca il paese giusto sul globo!`);
+  voce(['q/'+slug(s)],`${pesca(['Domanda da un milione di punti!','Ecco la prossima sfida!','Pronte? Via!'])} ${dom.nome}: dove vive? Tocca il paese giusto sul globo!`);
 }
 function rispondi(n){
   if(!dom){nuova();return}
@@ -367,21 +388,21 @@ function rispondi(n){
     punti+=tent?1:3;aggPunti();
     const altri=dom.ok.filter(p=>p!==n);
     $('qris').textContent=`🎉 Bravissime! ${n}!`;
-    parla(`${pesca(['Bravissime!','Centro perfetto!','Siete delle esploratrici fantastiche!','Evviva, risposta giusta!'])} ${dom.nome} vive in ${n}${altri.length?', ma anche in '+altri.slice(0,3).join(', '):''}. ${SPECIE[dom.sci][6]}`);dom=null;
+    voce(['x/bravo'+(1+Math.floor(Math.random()*4)),'x/vive','n/'+slug(n)],`${pesca(['Bravissime!','Centro perfetto!','Siete delle esploratrici fantastiche!','Evviva, risposta giusta!'])} ${dom.nome} vive in ${n}${altri.length?', ma anche in '+altri.slice(0,3).join(', '):''}. ${SPECIE[dom.sci][6]}`);dom=null;
   }else{
     tent++;
     $('qris').textContent=n?`No, quello è ${n}. Riprova!`:'Riprova!';
-    parla(n?`${pesca(['Ops! Quello è','Acqua! Quello è','Quasi… ma quello è'])} ${n}. ${pesca(['Riprova!','Ancora un tentativo!','Forza, ce la potete fare!'])}`:'Riprova!');
+    voce(n?['x/ops'+(1+Math.floor(Math.random()*3)),'n/'+slug(n),'x/riprova'+(1+Math.floor(Math.random()*3))]:['x/riprova1'],n?`${pesca(['Ops! Quello è','Acqua! Quello è','Quasi… ma quello è'])} ${n}. ${pesca(['Riprova!','Ancora un tentativo!','Forza, ce la potete fare!'])}`:'Riprova!');
   }
 }
 $('qnuova').onclick=nuova;
-$('qripeti').onclick=()=>dom&&parla(`Dove vive ${dom.nome}?`);
+$('qripeti').onclick=()=>dom&&voce(['q/'+slug(dom.sci)],`Dove vive ${dom.nome}?`);
 $('qaiuto').onclick=()=>{if(!dom)return;const p=dom.ok[0];const t=tent<2?`Il paese comincia con la lettera ${p[0]}.`:`È ${p}!`;$('qris').textContent='💡 '+t;parla(t);tent++};
 function setModo(m){
   modo=m;$('mEsp').classList.toggle('on',m==='esplora');$('mQuiz').classList.toggle('on',m==='quiz');
   $('sx').style.display=$('dx').style.display=m==='esplora'?'':'none';
   $('quiz').classList.toggle('on',m==='quiz');
-  if(m==='quiz'){aggPunti();nuova()}else speechSynthesis?.cancel();
+  if(m==='quiz'){aggPunti();nuova()}else zitto();
 }
 $('mEsp').onclick=()=>setModo('esplora');$('mQuiz').onclick=()=>setModo('quiz');
 
@@ -392,7 +413,7 @@ function tocco(c){
   $('ultimo').textContent=c;$('ultimoN').textContent=n||'sconosciuto';log(`tocco ${c} → ${n||'?'}`);
   if(modo==='quiz'){rispondi(n);return}
   if(n&&PAESI[n])apriPaese(n,c);
-  else{$('nome').textContent='Punto misterioso';$('sci').textContent='codice '+c;$('paeseTag').textContent='❓';parla('Questo punto è un mistero! Prova a toccare un paese.')}
+  else{$('nome').textContent='Punto misterioso';$('sci').textContent='codice '+c;$('paeseTag').textContent='❓';voce(['x/mistero'],'Questo punto è un mistero! Prova a toccare un paese.')}
 }
 function corrLista(){const k=Object.keys(mappa);$('corrLista').textContent=k.length?'Correzioni: '+k.map(c=>c+' = '+mappa[c]).join(', '):'Nessuna correzione salvata.'}
 $('corrForm').onsubmit=e=>{e.preventDefault();const n=$('corrNome').value.trim();if(ultimo==null||!n)return;mappa[ultimo]=n;ls.set('esplora-mappa',mappa);corrLista();$('ultimoN').textContent=n;$('corrNome').value='';log(`corretto ${ultimo} = ${n}`)};
@@ -422,7 +443,7 @@ $('penna').onclick=async()=>{
     const saluto=new Uint8Array([0xE1,0x20,0x01,0x21,0xF1]);
     if(w.writeValueWithoutResponse)await w.writeValueWithoutResponse(saluto);else await w.writeValue(saluto);
     $('penna').textContent='✏️ Penna pronta';$('penna').classList.add('ok');log('penna collegata');
-    parla('Penna collegata! Tocca un paese sul globo.');
+    voce(['x/collegata'],'Penna collegata! Tocca un paese sul globo.');
     try{await document.documentElement.requestFullscreen();await screen.orientation?.lock?.('landscape')}catch(e){}
   }catch(err){$('penna').textContent='✏️ Riprova';log('Errore: '+err.message)}
 };
