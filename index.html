@@ -198,12 +198,17 @@ const nomiPaesi=Object.keys(PAESI).sort((a,b)=>a.localeCompare(b,'it'));
 $('nomiPaesi').innerHTML=nomiPaesi.map(n=>`<option value="${esc(n)}">`).join('');
 
 /* ---------- foto da Wikipedia ---------- */
-const cacheFoto=ls.get('esplora-foto2',{});
-async function foto(sci,it){
+const cacheFoto=ls.get('esplora-foto3',{});
+let filaFoto=Promise.resolve();
+function foto(sci,it){
+  if(cacheFoto[sci]!==undefined)return Promise.resolve(cacheFoto[sci]);
+  const p=filaFoto.then(()=>foto1(sci,it));filaFoto=p.then(()=>new Promise(r=>setTimeout(r,120)),()=>{});return p;
+}
+async function foto1(sci,it){
   if(cacheFoto[sci]!==undefined)return cacheFoto[sci];
-  const prova=async(lang,t)=>{try{const r=await fetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t.replace(/ /g,'_'))}`);if(!r.ok)return null;const j=await r.json();return (j.originalimage&&j.originalimage.width<2600?j.originalimage.source:j.thumbnail?.source?.replace(/\/\d+px-/,'/640px-'))||null}catch(e){return null}};
+  const prova=async(lang,t)=>{try{const r=await fetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t.replace(/ /g,'_'))}`);if(!r.ok)return null;const j=await r.json();return (j.thumbnail&&j.thumbnail.source)||null}catch(e){return null}};
   const u=await prova('en',sci)||await prova('it',it)||'';
-  cacheFoto[sci]=u;ls.set('esplora-foto2',cacheFoto);return u;
+  if(u)cacheFoto[sci]=u;ls.set('esplora-foto3',cacheFoto);return u;
 }
 const bg=(el,u)=>{if(u&&/^https:\/\//.test(u))el.style.backgroundImage=`url("${u.replace(/"/g,'%22')}")`};
 
